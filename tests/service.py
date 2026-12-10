@@ -81,9 +81,12 @@ async def run_flow(hass: HomeAssistant, station_id: str, api_key: str = VALID_KE
     """Walks the setup dialog to the end and returns the final step."""
     flow = hass.config_entries.flow
     result = await flow.async_init("fluvigil", context={"source": SOURCE_USER})
-    result = await flow.async_configure(
-        result["flow_id"], {"api_key": api_key, "url": BASE_URL}
-    )
+
+    # Only the first gauge is asked for a key; later ones start at the station search.
+    if result.get("step_id") == "user":
+        result = await flow.async_configure(
+            result["flow_id"], {"api_key": api_key, "url": BASE_URL}
+        )
 
     if result["type"] is not FlowResultType.FORM or result.get("step_id") != "station":
         return result

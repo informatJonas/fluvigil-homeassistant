@@ -29,6 +29,8 @@
       "no_value": "Für diesen Pegel liefert Fluvigil derzeit keinen Wert."
     },
     "abort": {
+      "cannot_connect": "Fluvigil ist mit dem gespeicherten API-Key nicht erreichbar. Prüfe die Verbindung und versuch es erneut.",
+      "rate_limited": "Das Stundenbudget deines Tarifs ist aufgebraucht. Versuch es später erneut.",
       "already_configured": "Dieser Pegel ist bereits eingerichtet.",
       "reauth_successful": "Der API-Key wurde ersetzt."
     }

@@ -63,7 +63,9 @@ Marketplace takes it over and there is nothing to add again.
    the dialog says so and returns to the search.
 
 You get a **Water level** sensor in centimetres, with the measurement time, the water body
-and the flood classification as attributes. Add the integration once per gauge.
+and the flood classification as attributes. Add the integration once per gauge. Further gauges skip
+step 3: the stored key and server URL are reused. The dialog asks again only if that key is
+rejected.
 
 ![The integration page in Home Assistant with one gauge](docs/screenshots/integration-page.png)
 

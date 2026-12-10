@@ -7,6 +7,7 @@ time the gauge was actually read.
 """
 
 from answers import answer
+from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
@@ -16,6 +17,7 @@ from service import (
     MV_PUBLIC_ID,
     OLD_ID,
     PUBLIC_ID,
+    VALID_KEY,
     gauge_entry,
     run_flow,
     serve_key,
@@ -174,3 +176,38 @@ async def test_an_old_id_is_recognised_as_a_gauge_stored_under_its_public_id(
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+async def test_a_further_gauge_is_added_without_asking_for_the_key(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    gauge_entry(hass, "pegelonline:other")
+    serve_old_app(aioclient_mock)
+
+    result = await hass.config_entries.flow.async_init("fluvigil", context={"source": SOURCE_USER})
+
+    assert result["step_id"] == "station"
+
+    result = await run_flow(hass, OLD_ID)
+
+    assert result["data"]["api_key"] == VALID_KEY
+    assert result["data"]["url"] == BASE_URL
+
+
+async def test_a_replacement_for_a_rejected_stored_key_reaches_the_gauges_that_used_it(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    sibling = gauge_entry(hass, "pegelonline:other", api_key="pm_fake_old_key")
+    serve_key(aioclient_mock, status=401)
+
+    flow = hass.config_entries.flow
+    result = await flow.async_init("fluvigil", context={"source": SOURCE_USER})
+
+    assert result["errors"] == {"base": "invalid_auth"}
+
+    aioclient_mock.clear_requests()
+    serve_old_app(aioclient_mock)
+    result = await flow.async_configure(result["flow_id"], {"api_key": VALID_KEY, "url": BASE_URL})
+
+    assert result["step_id"] == "station"
+    assert sibling.data["api_key"] == VALID_KEY

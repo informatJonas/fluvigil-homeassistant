@@ -4,6 +4,12 @@ All notable changes to this integration are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-10
+
+### Fixed
+
+- Adding a further gauge no longer asks for the API key and server URL again.
+
 ## [0.2.1] - 2026-11-26
 
 ### Added
