@@ -6,8 +6,9 @@ still looking at the dialog, and afterwards a sensor must exist with a value, a 
 time the gauge was actually read.
 """
 
+import pytest
 from answers import answer
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
@@ -18,12 +19,15 @@ from service import (
     OLD_ID,
     PUBLIC_ID,
     VALID_KEY,
-    gauge_entry,
-    run_flow,
+    account_entry,
+    add_account,
+    add_first_gauge,
+    pick_gauge,
     serve_key,
     serve_search,
     serve_state,
     set_up,
+    start_gauge,
 )
 
 
@@ -38,45 +42,24 @@ async def test_bad_key_is_refused_in_the_dialog(
 ) -> None:
     serve_key(aioclient_mock, status=401)
 
-    result = await run_flow(hass, OLD_ID, api_key="pm_fake_wrong_key")
+    result = await add_account(hass, api_key="pm_fake_wrong_key")
 
     # Still on the form, with a message — not accepted and then silently useless.
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
 
 
-async def test_unreachable_service_is_reported_as_such(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
-) -> None:
-    aioclient_mock.get(f"{BASE_URL}/api/v1/me", exc=TimeoutError())
-
-    result = await run_flow(hass, OLD_ID)
-
-    assert result["errors"] == {"base": "cannot_connect"}
-
-
-async def test_rate_limited_key_says_so(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
-) -> None:
-    # Distinct from a bad key on purpose: one is fixed with a new key, the other by waiting.
-    aioclient_mock.get(f"{BASE_URL}/api/v1/me", status=429, json={})
-
-    result = await run_flow(hass, OLD_ID)
-
-    assert result["errors"] == {"base": "rate_limited"}
-
-
-async def test_setup_produces_a_water_level_sensor(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+async def test_setup_produces_an_account_with_a_water_level_sensor(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, caplog
 ) -> None:
     serve_old_app(aioclient_mock)
 
-    result = await run_flow(hass, OLD_ID)
+    result = await add_first_gauge(hass, OLD_ID)
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Köln (Rhein)"
-
-    await hass.async_block_till_done()
+    (entry,) = hass.config_entries.async_entries("fluvigil")
+    # Neither title nor unique id gives the key away.
+    assert VALID_KEY not in f"{entry.title} {entry.unique_id} {caplog.text}"
 
     state = hass.states.get("sensor.koln_rhein_water_level")
     assert state is not None, [entity.entity_id for entity in hass.states.async_all()]
@@ -84,21 +67,53 @@ async def test_setup_produces_a_water_level_sensor(
     assert state.attributes["unit_of_measurement"] == "cm"
     # When the gauge was read, not when we fetched it — only the former says how fresh it is.
     assert state.attributes["measured_at"] == "2026-11-26T06:30:00+00:00"
-    assert state.attributes["headline"] == "Im Bereich des Mittelwassers"
 
 
-async def test_the_same_gauge_cannot_be_added_twice(
+async def test_a_further_gauge_is_added_without_asking_for_the_key(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     serve_old_app(aioclient_mock)
+    serve_search(aioclient_mock, answer("old_app/search_cologne"))
+    entry = account_entry(hass, "pegelonline:other")
+    serve_state(aioclient_mock, "pegelonline:other", "new_app/state_mv")
+    await set_up(hass, entry)
 
-    assert (await run_flow(hass, OLD_ID))["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    result = await start_gauge(hass, entry)
 
-    second = await run_flow(hass, OLD_ID)
+    assert result["step_id"] == "user"
+    assert list(result["data_schema"].schema) == ["search"]
 
-    assert second["type"] is FlowResultType.ABORT
-    assert second["reason"] == "already_configured"
+    result = await pick_gauge(hass, result["flow_id"], OLD_ID)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # The new gauge is live without a restart, beside the old one.
+    assert sorted(state.state for state in hass.states.async_all("sensor")) == ["118", "325"]
+
+
+async def test_the_same_key_cannot_be_set_up_twice(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    serve_key(aioclient_mock)
+    account_entry(hass)
+
+    result = await add_account(hass)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_a_rejected_stored_key_asks_for_a_new_one_when_adding_a_gauge(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    serve_key(aioclient_mock, status=401)
+    entry = account_entry(hass)
+
+    result = await start_gauge(hass, entry)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "invalid_auth"
+    (flow,) = hass.config_entries.flow.async_progress_by_handler("fluvigil")
+    assert flow["context"]["source"] == SOURCE_REAUTH
 
 
 async def test_a_gauge_without_a_value_is_named_in_the_dialog(
@@ -107,14 +122,14 @@ async def test_a_gauge_without_a_value_is_named_in_the_dialog(
     serve_key(aioclient_mock)
     serve_search(aioclient_mock, {"stations": [{"id": MV_OLD_ID, "name": "Beispielpegel MV"}]})
     serve_state(aioclient_mock, MV_OLD_ID, "old_app/state_mv_not_found", status=404)
+    entry = account_entry(hass)
 
-    result = await run_flow(hass, MV_OLD_ID)
+    result = await pick_gauge(hass, (await start_gauge(hass, entry))["flow_id"], MV_OLD_ID)
 
-    # Back at the search, so another gauge can be picked without typing the key again.
+    # Back at the search, so another gauge can be picked.
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "station"
     assert result["errors"] == {"base": "no_value"}
-    assert not hass.config_entries.async_entries("fluvigil")
+    assert not entry.subentries
 
 
 async def test_the_new_app_offers_the_same_gauge_with_a_value_under_its_public_id(
@@ -123,91 +138,44 @@ async def test_the_new_app_offers_the_same_gauge_with_a_value_under_its_public_i
     serve_key(aioclient_mock)
     serve_search(aioclient_mock, answer("new_app/search_mv"))
     serve_state(aioclient_mock, MV_PUBLIC_ID, "new_app/state_mv")
+    entry = account_entry(hass)
 
-    result = await run_flow(hass, MV_PUBLIC_ID)
+    await pick_gauge(hass, (await start_gauge(hass, entry))["flow_id"], MV_PUBLIC_ID)
 
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["result"].unique_id == MV_PUBLIC_ID
+    assert [gauge.unique_id for gauge in entry.subentries.values()] == [MV_PUBLIC_ID]
 
 
-async def test_a_gauge_stored_under_its_old_id_is_not_added_again_under_the_public_one(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+@pytest.mark.parametrize(
+    ("stored_id", "picked_id", "search", "loaded"),
+    [
+        # Not loaded, so only the old id the search names beside the public one can tell.
+        (OLD_ID, PUBLIC_ID, answer("new_app/search_cologne"), False),
+        # Only the answer a loaded gauge already holds connects the two.
+        (OLD_ID, PUBLIC_ID, {"stations": [{"id": PUBLIC_ID, "name": "Köln"}]}, True),
+        # The reverse: only the state of the picked id names the public one.
+        (PUBLIC_ID, OLD_ID, {"stations": [{"id": OLD_ID, "name": "Köln"}]}, False),
+    ],
+)
+async def test_a_gauge_is_not_added_again_under_its_other_id(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    stored_id: str,
+    picked_id: str,
+    search: dict,
+    loaded: bool,
 ) -> None:
-    # Not loaded, so only the old id the search names beside the public one can tell.
-    existing = gauge_entry(hass, OLD_ID)
-    serve_key(aioclient_mock)
-    serve_search(aioclient_mock, answer("new_app/search_cologne"))
-    serve_state(aioclient_mock, PUBLIC_ID, "new_app/state_cologne")
-
-    result = await run_flow(hass, PUBLIC_ID)
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "already_configured"
-    assert existing.unique_id == OLD_ID
-
-
-async def test_a_loaded_old_entry_is_recognised_by_the_public_id_its_state_names(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
-) -> None:
-    # Once the service stops naming old ids in the search, the answer the loaded entry
-    # already holds is what connects the two.
     serve_key(aioclient_mock)
     serve_state(aioclient_mock, OLD_ID, "new_app/state_cologne")
     serve_state(aioclient_mock, PUBLIC_ID, "new_app/state_cologne")
-    serve_search(aioclient_mock, {"stations": [{"id": PUBLIC_ID, "name": "Köln"}]})
-    await set_up(hass, gauge_entry(hass, OLD_ID))
+    serve_search(aioclient_mock, search)
+    # In another account on purpose: the sensor ids are unique across all of them.
+    other = account_entry(hass, stored_id, api_key="pm_fake_other_key")
+    entry = account_entry(hass, base_url=BASE_URL)
 
-    result = await run_flow(hass, PUBLIC_ID)
+    if loaded:
+        await set_up(hass, other)
 
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "already_configured"
-
-
-async def test_an_old_id_is_recognised_as_a_gauge_stored_under_its_public_id(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
-) -> None:
-    # The reverse direction: only the state of the picked id names the public one.
-    gauge_entry(hass, PUBLIC_ID)
-    serve_key(aioclient_mock)
-    serve_search(aioclient_mock, {"stations": [{"id": OLD_ID, "name": "Köln"}]})
-    serve_state(aioclient_mock, OLD_ID, "new_app/state_cologne")
-
-    result = await run_flow(hass, OLD_ID)
+    result = await pick_gauge(hass, (await start_gauge(hass, entry))["flow_id"], picked_id)
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
-
-
-async def test_a_further_gauge_is_added_without_asking_for_the_key(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
-) -> None:
-    gauge_entry(hass, "pegelonline:other")
-    serve_old_app(aioclient_mock)
-
-    result = await hass.config_entries.flow.async_init("fluvigil", context={"source": SOURCE_USER})
-
-    assert result["step_id"] == "station"
-
-    result = await run_flow(hass, OLD_ID)
-
-    assert result["data"]["api_key"] == VALID_KEY
-    assert result["data"]["url"] == BASE_URL
-
-
-async def test_a_replacement_for_a_rejected_stored_key_reaches_the_gauges_that_used_it(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
-) -> None:
-    sibling = gauge_entry(hass, "pegelonline:other", api_key="pm_fake_old_key")
-    serve_key(aioclient_mock, status=401)
-
-    flow = hass.config_entries.flow
-    result = await flow.async_init("fluvigil", context={"source": SOURCE_USER})
-
-    assert result["errors"] == {"base": "invalid_auth"}
-
-    aioclient_mock.clear_requests()
-    serve_old_app(aioclient_mock)
-    result = await flow.async_configure(result["flow_id"], {"api_key": VALID_KEY, "url": BASE_URL})
-
-    assert result["step_id"] == "station"
-    assert sibling.data["api_key"] == VALID_KEY

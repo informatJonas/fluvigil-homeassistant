@@ -21,3 +21,5 @@ KEY_CHECK_INTERVAL: Final = timedelta(hours=1)
 
 # One request should never hold the coordinator hostage; the next cycle is 15 minutes away.
 REQUEST_TIMEOUT_SECONDS: Final = 30
+
+SUBENTRY_TYPE_GAUGE: Final = "gauge"

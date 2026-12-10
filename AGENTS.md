@@ -39,8 +39,11 @@ or the limits; the numbers there are argued, not assumed.
 
 - **Python, Home Assistant conventions**, not this workstation's TypeScript ones. Async
   throughout, `DataUpdateCoordinator`, `ConfigFlow`, entity descriptions, translation keys.
-- **One coordinator per config entry**, never one fetch per entity — request cost must not
-  grow with the number of gauges a user adds.
+- **One config entry per API key, one `gauge` subentry per gauge, one coordinator per
+  gauge** — never one fetch per entity. What belongs to the account (the key check) is done
+  once per entry and must not grow with the number of gauges.
+- **Entity unique ids and device identifiers come from the station id** and never change;
+  a change of layout moves them, it does not recreate them.
 - **`api.py` and `const.py` import nothing from Home Assistant.** That separation is what
   makes the network-facing half testable without installing the framework, and the tests
   rely on it (`tests/client/test_api.py` registers the package by hand so `__init__.py`
@@ -74,7 +77,7 @@ of the two, and both earn their keep:
 - `tests/client` — the client against a real aiohttp server: status codes, malformed bodies,
   a connection that fails. A mock that reimplements HTTP semantics can agree with the client
   while both are wrong.
-- `tests/homeassistant` — the config flow and the entity inside a real Home Assistant
+- `tests/homeassistant` — the config flow, the migration and the entity inside a real Home Assistant
   instance. This is where the acceptance criteria live: a bad key refused in the dialog, a
   sensor that afterwards carries value, unit and measurement time.
 
@@ -83,6 +86,6 @@ because discovery reads that directory and not the project.
 
 ## Not in scope yet
 
-Multiple gauges per entry, discharge and groundwater sensors, alert rules from Fluvigil
+Discharge and groundwater sensors, alert rules from Fluvigil
 (those belong in the user's own automations), and submission to Home Assistant core — the
 community distribution comes first because it reaches users in days rather than months.
