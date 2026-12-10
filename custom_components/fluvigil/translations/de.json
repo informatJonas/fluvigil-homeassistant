@@ -6,6 +6,11 @@
         "description": "API-Key im Fluvigil-Konto unter Konto → API-Keys anlegen.",
         "data": { "api_key": "API-Key", "url": "Server-Adresse" }
       },
+      "reauth_confirm": {
+        "title": "Neuen API-Key eingeben",
+        "description": "Fluvigil akzeptiert den gespeicherten API-Key nicht mehr. Der neue gilt für alle Pegel, die den alten genutzt haben.",
+        "data": { "api_key": "API-Key" }
+      },
       "station": {
         "title": "Pegel suchen",
         "description": "Nach Pegel oder Gewässer suchen, z. B. „Köln“ oder „Rhein“.",
@@ -23,6 +28,9 @@
       "no_stations_found": "Zu dieser Suche wurde kein Pegel gefunden."
     },
     "abort": {
+      "cannot_connect": "Fluvigil ist mit dem gespeicherten API-Key nicht erreichbar. Prüfe die Verbindung und versuch es erneut.",
+      "rate_limited": "Das Stundenbudget deines Tarifs ist aufgebraucht. Versuch es später erneut.",
+      "reauth_successful": "Neu angemeldet.",
       "already_configured": "Dieser Pegel ist bereits eingerichtet."
     }
   },

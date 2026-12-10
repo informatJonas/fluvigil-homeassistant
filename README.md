@@ -32,6 +32,10 @@ Category:   Integration
 3. Paste the key. An invalid key is rejected right there, not hours later.
 4. Search for a gauge by name or water body and pick one.
 
+Further gauges skip step 3: the stored key and server URL are reused, so you go straight to
+the search. To use a new key, wait for the re-authentication prompt; it updates every gauge
+that used the old one.
+
 You get a **Water level** sensor in centimetres above the gauge datum, with the measurement
 time, the water body and the flood classification as attributes.
 
