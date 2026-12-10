@@ -2,12 +2,10 @@
 
 from datetime import timedelta
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import async_fire_time_changed
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from service import (
@@ -15,17 +13,17 @@ from service import (
     MV_PUBLIC_ID,
     OLD_ID,
     VALID_KEY,
-    gauge_entry,
+    account_entry,
     serve_key,
     serve_state,
     set_up,
 )
 
+from custom_components.fluvigil.account import account_unique_id
 from custom_components.fluvigil.const import UPDATE_INTERVAL
 
 NEW_KEY = "pm_fake_new_key"
 OTHER_KEY = "pm_fake_other_key"
-OTHER_URL = "https://other.fluvigil.test"
 
 
 def pending_reauth(hass: HomeAssistant) -> dict[str, str]:
@@ -40,13 +38,10 @@ def pending_reauth(hass: HomeAssistant) -> dict[str, str]:
 def serve_everything(mocker: AiohttpClientMocker, key_status: int) -> None:
     mocker.clear_requests()
 
-    for base_url in (BASE_URL, OTHER_URL):
-        serve_key(mocker, status=key_status, base_url=base_url)
-        serve_state(mocker, OLD_ID, "new_app/state_cologne", base_url=base_url)
-        serve_state(mocker, MV_PUBLIC_ID, "new_app/state_mv", base_url=base_url)
-
+    serve_key(mocker, status=key_status)
+    serve_state(mocker, OLD_ID, "new_app/state_cologne")
+    serve_state(mocker, MV_PUBLIC_ID, "new_app/state_mv")
     serve_state(mocker, "fp_OTHERKEY00", "new_app/state_cologne")
-    serve_state(mocker, "fp_OTHERURL00", "new_app/state_mv", base_url=OTHER_URL)
 
 
 def sensor_values(hass: HomeAssistant) -> list[str]:
@@ -64,7 +59,7 @@ async def test_a_key_revoked_during_operation_asks_for_a_new_one_and_keeps_repor
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
 ) -> None:
     serve_everything(aioclient_mock, key_status=200)
-    entry = gauge_entry(hass)
+    entry = account_entry(hass, OLD_ID)
     await set_up(hass, entry)
     assert not pending_reauth(hass)
 
@@ -96,7 +91,7 @@ async def test_a_value_request_that_refuses_the_key_costs_the_value_until_it_ans
 ) -> None:
     # Neither service generation does this today.
     serve_everything(aioclient_mock, key_status=200)
-    entry = gauge_entry(hass)
+    entry = account_entry(hass, OLD_ID)
     await set_up(hass, entry)
 
     aioclient_mock.clear_requests()
@@ -117,7 +112,7 @@ async def test_a_failing_key_check_does_not_take_the_sensor_down(
 ) -> None:
     serve_key(aioclient_mock, status=503)
     serve_state(aioclient_mock, OLD_ID, "old_app/state_cologne")
-    entry = gauge_entry(hass)
+    entry = account_entry(hass, OLD_ID)
 
     await set_up(hass, entry)
 
@@ -126,69 +121,57 @@ async def test_a_failing_key_check_does_not_take_the_sensor_down(
     assert not pending_reauth(hass)
 
 
-async def test_one_dialog_replaces_the_key_of_every_gauge_that_shared_it(
+async def test_one_dialog_replaces_the_key_of_every_gauge_of_the_account(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
     caplog,
 ) -> None:
     serve_everything(aioclient_mock, key_status=401)
-    first = gauge_entry(hass, OLD_ID)
-    second = gauge_entry(hass, MV_PUBLIC_ID)
-    other_key = gauge_entry(hass, "fp_OTHERKEY00", api_key=OTHER_KEY)
-    other_server = gauge_entry(hass, "fp_OTHERURL00", base_url=OTHER_URL)
-    await set_up(hass, first)
+    entry = account_entry(hass, OLD_ID, MV_PUBLIC_ID)
+    other = account_entry(hass, "fp_OTHERKEY00", api_key=OTHER_KEY)
+    await set_up(hass, entry)
     flows = pending_reauth(hass)
-    assert len(flows) == 4
-    # Rejected from the start, and still every gauge reports.
-    assert sorted(sensor_values(hass)) == ["118", "118", "325", "325"]
+    # One dialog per account, not one per gauge. And still every gauge reports.
+    assert set(flows) == {entry.entry_id, other.entry_id}
+    assert sorted(sensor_values(hass)) == ["118", "325", "325"]
 
     serve_everything(aioclient_mock, key_status=200)
     result = await hass.config_entries.flow.async_configure(
-        flows[first.entry_id], {"api_key": f" {NEW_KEY} "}
+        flows[entry.entry_id], {"api_key": f" {NEW_KEY} "}
     )
     await hass.async_block_till_done()
 
-    assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
-
-    for entry in (first, second):
-        assert entry.data["api_key"] == NEW_KEY
-        assert entry.state is ConfigEntryState.LOADED
-
-    assert other_key.data["api_key"] == OTHER_KEY
-    assert other_server.data["api_key"] == VALID_KEY
-    assert set(pending_reauth(hass)) == {other_key.entry_id, other_server.entry_id}
-    assert not ir.async_get(hass).async_get_issue(
-        "homeassistant", f"config_entry_reauth_fluvigil_{second.entry_id}"
-    )
-
-    # Existing entities keep their identity, whatever form their id has.
-    assert (first.unique_id, second.unique_id) == (OLD_ID, MV_PUBLIC_ID)
-    registry = er.async_get(hass)
-    assert {
-        entity.unique_id
-        for entry in (first, second)
-        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
-    } == {f"{OLD_ID}_water_level", f"{MV_PUBLIC_ID}_water_level"}
-
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["api_key"] == NEW_KEY
+    assert entry.unique_id == account_unique_id(BASE_URL, NEW_KEY)
+    assert other.data["api_key"] == OTHER_KEY
+    assert sorted(sensor_values(hass)) == ["118", "325", "325"]
     assert VALID_KEY not in caplog.text
     assert NEW_KEY not in caplog.text
 
 
-async def test_a_rejected_new_key_changes_nothing(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+@pytest.mark.parametrize(
+    ("key_status", "new_key", "error"),
+    [(401, NEW_KEY, "invalid_auth"), (200, OTHER_KEY, "key_in_use")],
+)
+async def test_an_unusable_new_key_changes_nothing(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    key_status: int,
+    new_key: str,
+    error: str,
 ) -> None:
     serve_everything(aioclient_mock, key_status=401)
-    first = gauge_entry(hass, OLD_ID)
-    second = gauge_entry(hass, MV_PUBLIC_ID)
-    await set_up(hass, first)
+    entry = account_entry(hass, OLD_ID)
+    account_entry(hass, "fp_OTHERKEY00", api_key=OTHER_KEY)
+    await set_up(hass, entry)
     flows = pending_reauth(hass)
 
+    serve_everything(aioclient_mock, key_status=key_status)
     result = await hass.config_entries.flow.async_configure(
-        flows[first.entry_id], {"api_key": NEW_KEY}
+        flows[entry.entry_id], {"api_key": new_key}
     )
 
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "invalid_auth"}
-    assert (first.data["api_key"], second.data["api_key"]) == (VALID_KEY, VALID_KEY)
-    assert pending_reauth(hass) == flows
+    assert result["errors"] == {"base": error}
+    assert entry.data["api_key"] == VALID_KEY

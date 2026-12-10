@@ -21,7 +21,7 @@ have to wait for.
 <!-- ha-marketplace:exclude-start -->
 ## Install
 
-Requires Home Assistant 2024.12.0 or newer.
+Requires Home Assistant 2026.8.0 or newer. On an older version stay on 0.2.2.
 
 ### Home Assistant 2026.11 or newer: Marketplace
 
@@ -44,7 +44,7 @@ A first installation needs no restart; after an update, restart Home Assistant w
 you to. If you installed this integration with HACS before moving to 2026.11, the
 Marketplace takes it over and there is nothing to add again.
 
-### Home Assistant before 2026.11: HACS
+### Home Assistant 2026.8 to 2026.10: HACS
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=informatJonas&repository=fluvigil-homeassistant&category=integration)
 
@@ -63,11 +63,16 @@ Marketplace takes it over and there is nothing to add again.
    the dialog says so and returns to the search.
 
 You get a **Water level** sensor in centimetres, with the measurement time, the water body
-and the flood classification as attributes. Add the integration once per gauge. Further gauges skip
-step 3: the stored key and server URL are reused. The dialog asks again only if that key is
-rejected.
+and the flood classification as attributes.
 
-![The integration page in Home Assistant with one gauge](docs/screenshots/integration-page.png)
+There is one entry per API key, with one gauge below it for each gauge you watch. For a
+further gauge select **Add gauge** on the Fluvigil page: it starts at the search, without
+asking for the key. **Add integration** (or **Add service**) is only for a further key.
+Removing a gauge leaves the others untouched.
+
+![The integration page with one account and its gauges](docs/screenshots/integration-page.png)
+
+![The dialog for a further gauge starts at the search](docs/screenshots/add-gauge.png)
 
 The value counts from the reference level the provider uses. That is often the zero point of
 the gauge, but some providers report a height above sea level (Swiss gauges, for example),
@@ -93,6 +98,18 @@ exist. In the setup dialog this reads *"Fluvigil currently provides no value for
 
 ![Setup dialog naming a gauge without a value](docs/screenshots/setup-no-value.png)
 
+## Upgrading from 0.2
+
+0.3.0 changes how the integration is stored: until 0.2.2 every gauge was an entry of its
+own. On the first start after the update the entries of one key and server are merged into
+one entry with a gauge each. Entity ids, unique ids, devices, names, areas and disabled
+gauges stay, so automations and dashboards keep working. The title of each former entry
+becomes the name of its gauge. Their per-entry system options (polling for updates, adding
+new entities) are not carried over.
+
+**Back up Home Assistant before updating.** Version 0.2 cannot read the new layout, so going
+back means restoring that backup.
+
 ## Replacing the API key
 
 When Fluvigil rejects your key — revoked, expired, or because accounts were moved and old keys
@@ -100,9 +117,8 @@ stopped being valid — Home Assistant asks you to re-authenticate. **The sensor
 reporting meanwhile**: the values are available without a key, within the limits for anonymous
 access (600 requests an hour per IP address). A new key restores the limits of your tier.
 
-Create the key in your Fluvigil account and enter it in any one of those requests: it is
-checked, written to **every gauge that used the old key** on the same server, and the
-remaining requests disappear. Gauges set up with another key or server are left alone.
+Create the key in your Fluvigil account and enter it in that request: it is checked and
+applies to **every gauge of the entry**. Entries for other keys are left alone.
 Entities, their ids and their history stay as they are.
 
 A revoked key is noticed within about an hour (immediately after a restart).
@@ -124,7 +140,7 @@ A revoked key is noticed within about an hour (immediately after a restart).
 ## Update interval
 
 15 minutes, on every tier. The upstream sources publish on a 15-minute raster, so polling
-faster would fetch the same number twice. In addition each gauge checks the API key once an
+faster would fetch the same number twice. In addition each entry checks the API key once an
 hour, because the value request alone does not reveal that a key was revoked.
 
 ## License

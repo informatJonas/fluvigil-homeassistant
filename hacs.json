@@ -2,5 +2,5 @@
   "name": "Fluvigil",
   "content_in_root": false,
   "country": ["AT", "CH", "CZ", "DE", "DK", "FR", "IT", "LU", "NL", "PL"],
-  "homeassistant": "2024.12.0"
+  "homeassistant": "2026.8.0"
 }

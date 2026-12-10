@@ -1,14 +1,12 @@
-"""Shared updater for every entity of one Fluvigil config entry."""
+"""The updater of one gauge."""
 
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util import dt as dt_util
 
 from .api import (
     FluvigilAuthError,
@@ -18,29 +16,31 @@ from .api import (
     FluvigilRateLimitError,
     GaugeState,
 )
-from .const import DOMAIN, KEY_CHECK_INTERVAL, UPDATE_INTERVAL
+from .const import CONF_STATION_ID, DOMAIN, UPDATE_INTERVAL
+from .key_check import KeyCheck
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class FluvigilCoordinator(DataUpdateCoordinator[GaugeState | None]):
-    """One updater per config entry, shared by all of its entities.
+    """One updater per gauge subentry, shared by all of its entities.
 
-    Deliberately one and not one per entity: the request cost would otherwise grow with
-    every gauge the user adds, and the tier's station allowance would be spent on scheduling
-    rather than on gauges.
+    Deliberately not one per entity: the request cost would otherwise grow with every entity
+    of a gauge. The key check is shared by all gauges of the account.
 
     The data is None while the service delivers nothing for the gauge. That is not a failed
-    update: the entry stays loaded and picks the value up when it returns.
+    update: the gauge stays loaded and picks the value up when it returns.
     """
 
     def __init__(
         self,
         hass: HomeAssistant,
         entry: ConfigEntry,
+        subentry: ConfigSubentry,
         client: FluvigilClient,
-        station_id: str,
+        key_check: KeyCheck,
     ) -> None:
+        station_id = subentry.data[CONF_STATION_ID]
         super().__init__(
             hass,
             _LOGGER,
@@ -49,22 +49,21 @@ class FluvigilCoordinator(DataUpdateCoordinator[GaugeState | None]):
             config_entry=entry,
         )
         self._client = client
+        self._key_check = key_check
         self._station_id = station_id
-        self._gauge_label = f"{entry.title} ({station_id})"
-        self._key_checked_at: datetime | None = None
-        self._key_rejected = False
+        self._gauge_label = f"{subentry.title} ({station_id})"
         self._has_value = True
 
     async def _async_update_data(self) -> GaugeState | None:
         try:
-            await self._async_verify_key_when_due()
+            await self._key_check.async_verify_when_due()
             state = await self._client.async_get_state(self._station_id)
         except FluvigilNoValueError:
             state = None
         except FluvigilAuthError as error:
             # The value itself was refused. Polling goes on, so it returns by itself if the
             # service answers again.
-            self._ask_for_new_key()
+            self._key_check.ask_for_new_key()
             raise UpdateFailed(str(error)) from error
         except FluvigilRateLimitError as error:
             raise UpdateFailed(
@@ -78,43 +77,6 @@ class FluvigilCoordinator(DataUpdateCoordinator[GaugeState | None]):
         self._log_value_change(state)
 
         return state
-
-    async def _async_verify_key_when_due(self) -> None:
-        now = dt_util.utcnow()
-
-        if self._key_checked_at and now - self._key_checked_at < KEY_CHECK_INTERVAL:
-            return
-
-        try:
-            await self._client.async_verify_key()
-        except FluvigilAuthError:
-            self._ask_for_new_key()
-        except FluvigilError as error:
-            # Only a rejection counts. A check that could not be made is repeated with the
-            # next update.
-            _LOGGER.debug("Could not check the API key: %s", error)
-            return
-        else:
-            self._key_rejected = False
-
-        self._key_checked_at = now
-
-    def _ask_for_new_key(self) -> None:
-        """Open the re-authentication dialog without giving up the readings.
-
-        The values are public and stay true without a key; only the limits of the account's
-        tier are lost. An automation that depends on the level must not go blind over that.
-        """
-        if not self._key_rejected:
-            self._key_rejected = True
-            _LOGGER.warning(
-                "Fluvigil rejects the API key of gauge %s; enter a new one to restore the "
-                "limits of your tier",
-                self._gauge_label,
-            )
-
-        # Does nothing while a dialog for this entry is already open.
-        self.config_entry.async_start_reauth(self.hass)
 
     def _log_value_change(self, state: GaugeState | None) -> None:
         """Say once that a value went missing, and once that it is back."""

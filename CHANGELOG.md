@@ -4,6 +4,20 @@ All notable changes to this integration are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - not yet released
+
+### Changed
+
+- **Breaking:** there is one entry per API key, and each gauge is a part of it ("subentry"),
+  instead of one entry per gauge. Existing installations are converted on the first start;
+  entity ids, devices and names stay. Version 0.2 cannot read the new layout: back up Home
+  Assistant before updating.
+- Requires Home Assistant 2026.8.0 or newer.
+- Further gauges are added with **Add gauge** on the entry. **Add integration** asks for a
+  further API key.
+- A rejected key is asked for once per entry, and the key is checked once an hour per entry
+  instead of once per gauge.
+
 ## [0.2.2] - 2026-12-10
 
 ### Fixed
