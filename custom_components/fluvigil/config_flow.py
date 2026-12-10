@@ -1,4 +1,4 @@
-"""Setup dialog: an API key, then one gauge. Later, a new key for a rejected one."""
+"""Setup dialog: an API key once, then one gauge per entry. Later, a new key for a rejected one."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def _gauge_ids(entry: ConfigEntry) -> set[str]:
 
 
 class FluvigilConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Key first, gauge second — the key is checked before anything else is asked."""
+    """Key first, gauge second — a stored key is reused, and checked before it is."""
 
     VERSION = 1
 
@@ -76,6 +76,22 @@ class FluvigilConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        stored = self._async_current_entries()
+
+        if user_input is None and stored:
+            self._api_key = stored[0].data[CONF_API_KEY]
+            self._base_url = stored[0].data.get(CONF_URL, DEFAULT_BASE_URL)
+
+            try:
+                await self._build_client().async_verify_key()
+            except FluvigilAuthError:
+                # Only a rejected key is worth asking about again.
+                self._rejected_data = dict(stored[0].data)
+                errors["base"] = "invalid_auth"
+            except FluvigilError as error:
+                return self.async_abort(reason=_error_key(error))
+            else:
+                return await self.async_step_station()
 
         if user_input is not None:
             self._api_key = user_input[CONF_API_KEY].strip()
@@ -88,6 +104,8 @@ class FluvigilConfigFlow(ConfigFlow, domain=DOMAIN):
             except FluvigilError as error:
                 errors["base"] = _error_key(error)
             else:
+                self._async_update_rejected_key()
+
                 return await self.async_step_station()
 
         return self.async_show_form(
@@ -95,7 +113,7 @@ class FluvigilConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_API_KEY): str,
-                    vol.Optional(CONF_URL, default=DEFAULT_BASE_URL): str,
+                    vol.Optional(CONF_URL, default=self._base_url): str,
                 }
             ),
             errors=errors,
@@ -176,6 +194,14 @@ class FluvigilConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({vol.Required(CONF_API_KEY): str}),
             errors=errors,
         )
+
+    def _async_update_rejected_key(self) -> None:
+        """Hands a replacement typed in the setup dialog to the gauges that used the old key."""
+        old_url = self._rejected_data.get(CONF_URL, DEFAULT_BASE_URL)
+
+        # A key typed for another server belongs there only.
+        if self._rejected_data and old_url.rstrip("/") == self._base_url.rstrip("/"):
+            async_replace_api_key(self.hass, self._rejected_data, self._api_key, self.flow_id)
 
     def _show_search(self, errors: dict[str, str]) -> ConfigFlowResult:
         return self.async_show_form(

@@ -29,6 +29,8 @@
       "no_value": "Fluvigil currently provides no value for this gauge."
     },
     "abort": {
+      "cannot_connect": "Fluvigil could not be reached with the stored API key. Check your connection and try again.",
+      "rate_limited": "The hourly request budget of your tier is used up. Try again later.",
       "already_configured": "That gauge is already set up.",
       "reauth_successful": "The API key was replaced."
     }
