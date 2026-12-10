@@ -4,6 +4,12 @@ All notable changes to this integration are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-10
+
+### Fixed
+
+- Home Assistant 2026.12 no longer logs that the integration uses the deprecated alias `UNDEFINED`.
+
 ## [0.3.0] - 2026-12-10
 
 ### Changed
