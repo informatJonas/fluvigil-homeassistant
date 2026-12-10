@@ -6,6 +6,11 @@
         "description": "Create an API key in your Fluvigil account under Account → API keys.",
         "data": { "api_key": "API key", "url": "Server URL" }
       },
+      "reauth_confirm": {
+        "title": "Enter a new API key",
+        "description": "Fluvigil no longer accepts the stored API key. The new one is applied to every gauge that used the old one.",
+        "data": { "api_key": "API key" }
+      },
       "station": {
         "title": "Find a gauge",
         "description": "Search by gauge or water body, e.g. \"Köln\" or \"Rhein\".",
@@ -23,6 +28,9 @@
       "no_stations_found": "No gauge matched that search."
     },
     "abort": {
+      "cannot_connect": "Fluvigil could not be reached with the stored API key. Check your connection and try again.",
+      "rate_limited": "The hourly request budget of your tier is used up. Try again later.",
+      "reauth_successful": "Re-authentication was successful.",
       "already_configured": "That gauge is already set up."
     }
   },

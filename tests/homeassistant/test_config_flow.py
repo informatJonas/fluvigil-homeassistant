@@ -16,6 +16,7 @@ import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 _SOURCE = Path(__file__).resolve().parents[2] / "custom_components"
@@ -68,9 +69,12 @@ async def run_flow(hass: HomeAssistant, api_key: str = VALID_KEY) -> dict:
     """Walks the dialog to the end and returns the final step."""
     flow = hass.config_entries.flow
     result = await flow.async_init("fluvigil", context={"source": SOURCE_USER})
-    result = await flow.async_configure(
-        result["flow_id"], {"api_key": api_key, "url": BASE_URL}
-    )
+
+    # Only the first gauge is asked for a key; later ones start at the station search.
+    if result.get("step_id") == "user":
+        result = await flow.async_configure(
+            result["flow_id"], {"api_key": api_key, "url": BASE_URL}
+        )
 
     if result["type"] is not FlowResultType.FORM or result.get("step_id") != "station":
         return result
@@ -146,3 +150,51 @@ async def test_the_same_gauge_cannot_be_added_twice(
 
     assert second["type"] is FlowResultType.ABORT
     assert second["reason"] == "already_configured"
+
+
+def add_entry(hass: HomeAssistant, station_id: str, api_key: str) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain="fluvigil",
+        unique_id=station_id,
+        data={"api_key": api_key, "url": BASE_URL, "station_id": station_id},
+    )
+    entry.add_to_hass(hass)
+
+    return entry
+
+
+async def test_a_further_gauge_reuses_the_stored_key(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    mock_service(aioclient_mock)
+    add_entry(hass, "pegelonline:other", VALID_KEY)
+
+    result = await hass.config_entries.flow.async_init(
+        "fluvigil", context={"source": SOURCE_USER}
+    )
+
+    assert result["step_id"] == "station"
+
+    result = await run_flow(hass)
+
+    assert result["data"]["api_key"] == VALID_KEY
+    assert result["data"]["url"] == BASE_URL
+
+
+async def test_a_new_key_from_reauth_reaches_every_entry_that_used_the_old_one(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    mock_service(aioclient_mock)
+    first = add_entry(hass, STATION_ID, "pm_alt")
+    sibling = add_entry(hass, "pegelonline:other", "pm_alt")
+    stranger = add_entry(hass, "pegelonline:third", "pm_anderes_konto")
+
+    result = await first.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"api_key": VALID_KEY}
+    )
+
+    assert result["reason"] == "reauth_successful"
+    assert first.data["api_key"] == VALID_KEY
+    assert sibling.data["api_key"] == VALID_KEY
+    assert stranger.data["api_key"] == "pm_anderes_konto"
