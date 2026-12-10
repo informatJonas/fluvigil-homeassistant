@@ -8,10 +8,11 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import FluvigilConfigEntry
@@ -30,9 +31,13 @@ WATER_LEVEL = SensorEntityDescription(
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: FluvigilConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([FluvigilWaterLevelSensor(entry.runtime_data, entry)])
+    for subentry_id, coordinator in entry.runtime_data.items():
+        async_add_entities(
+            [FluvigilWaterLevelSensor(coordinator, entry.subentries[subentry_id])],
+            config_subentry_id=subentry_id,
+        )
 
 
 class FluvigilWaterLevelSensor(CoordinatorEntity[FluvigilCoordinator], SensorEntity):
@@ -41,13 +46,13 @@ class FluvigilWaterLevelSensor(CoordinatorEntity[FluvigilCoordinator], SensorEnt
     _attr_has_entity_name = True
     entity_description = WATER_LEVEL
 
-    def __init__(self, coordinator: FluvigilCoordinator, entry: FluvigilConfigEntry) -> None:
+    def __init__(self, coordinator: FluvigilCoordinator, subentry: ConfigSubentry) -> None:
         super().__init__(coordinator)
-        station_id = entry.data[CONF_STATION_ID]
+        station_id = subentry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{station_id}_water_level"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, station_id)},
-            name=entry.title,
+            name=subentry.title,
             manufacturer="Fluvigil",
             model="Pegel",
             configuration_url=f"https://fluvigil.de/stations/{station_id}",

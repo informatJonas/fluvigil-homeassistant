@@ -4,40 +4,71 @@
       "user": {
         "title": "Connect to Fluvigil",
         "description": "Create an API key in your Fluvigil account under Account → API keys.",
-        "data": { "api_key": "API key", "url": "Server URL" }
-      },
-      "station": {
-        "title": "Find a gauge",
-        "description": "Search by gauge or water body, e.g. \"Köln\" or \"Rhein\".",
-        "data": { "search": "Search" }
-      },
-      "pick": {
-        "title": "Pick a gauge",
-        "data": { "station_id": "Gauge" }
+        "data": {
+          "api_key": "API key",
+          "url": "Server URL"
+        }
       },
       "reauth_confirm": {
         "title": "Replace the API key",
-        "description": "Fluvigil no longer accepts the API key. The water levels keep updating without it, within the limits for anonymous access. A new key restores the limits of your tier: create it in your Fluvigil account under Account → API keys. It replaces the old key for every gauge that used it.",
-        "data": { "api_key": "API key" }
+        "description": "Fluvigil no longer accepts the API key. The water levels keep updating without it, within the limits for anonymous access. A new key restores the limits of your tier: create it in your Fluvigil account under Account → API keys. It replaces the old key for every gauge of this account.",
+        "data": {
+          "api_key": "API key"
+        }
       }
     },
     "error": {
       "invalid_auth": "That API key was not accepted. Check it in your Fluvigil account under Account → API keys.",
       "cannot_connect": "Fluvigil could not be reached. Check the server URL and your connection.",
       "rate_limited": "The hourly request budget of your tier is used up. Try again later.",
-      "no_stations_found": "No gauge matched that search.",
-      "no_value": "Fluvigil currently provides no value for this gauge."
+      "key_in_use": "That API key already belongs to another Fluvigil entry."
     },
     "abort": {
-      "cannot_connect": "Fluvigil could not be reached with the stored API key. Check your connection and try again.",
-      "rate_limited": "The hourly request budget of your tier is used up. Try again later.",
-      "already_configured": "That gauge is already set up.",
+      "already_configured": "That API key is already set up. Add further gauges with \"Add gauge\" on its entry.",
       "reauth_successful": "The API key was replaced."
     }
   },
   "entity": {
     "sensor": {
-      "water_level": { "name": "Water level" }
+      "water_level": {
+        "name": "Water level"
+      }
+    }
+  },
+  "config_subentries": {
+    "gauge": {
+      "entry_type": "Gauge",
+      "initiate_flow": {
+        "user": "Add gauge"
+      },
+      "step": {
+        "user": {
+          "title": "Find a gauge",
+          "description": "Search by gauge or water body, e.g. \"Köln\" or \"Rhein\".",
+          "data": {
+            "search": "Search"
+          }
+        },
+        "pick": {
+          "title": "Pick a gauge",
+          "data": {
+            "station_id": "Gauge"
+          }
+        }
+      },
+      "error": {
+        "no_stations_found": "No gauge matched that search.",
+        "no_value": "Fluvigil currently provides no value for this gauge.",
+        "cannot_connect": "Fluvigil could not be reached. Check the server URL and your connection.",
+        "rate_limited": "The hourly request budget of your tier is used up. Try again later.",
+        "invalid_auth": "That API key was not accepted. Check it in your Fluvigil account under Account → API keys."
+      },
+      "abort": {
+        "invalid_auth": "Fluvigil rejects the stored API key. Replace it in the re-authentication shown on the integration page, then add the gauge.",
+        "cannot_connect": "Fluvigil could not be reached with the stored API key. Check your connection and try again.",
+        "rate_limited": "The hourly request budget of your tier is used up. Try again later.",
+        "already_configured": "That gauge is already set up."
+      }
     }
   }
 }

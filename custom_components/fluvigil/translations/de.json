@@ -4,40 +4,71 @@
       "user": {
         "title": "Mit Fluvigil verbinden",
         "description": "API-Key im Fluvigil-Konto unter Konto → API-Keys anlegen.",
-        "data": { "api_key": "API-Key", "url": "Server-Adresse" }
-      },
-      "station": {
-        "title": "Pegel suchen",
-        "description": "Nach Pegel oder Gewässer suchen, z. B. „Köln“ oder „Rhein“.",
-        "data": { "search": "Suche" }
-      },
-      "pick": {
-        "title": "Pegel auswählen",
-        "data": { "station_id": "Pegel" }
+        "data": {
+          "api_key": "API-Key",
+          "url": "Server-Adresse"
+        }
       },
       "reauth_confirm": {
         "title": "API-Key ersetzen",
         "description": "Fluvigil akzeptiert den API-Key nicht mehr. Die Pegelwerte laufen auch ohne ihn weiter, innerhalb der Grenzen für Zugriffe ohne Anmeldung. Ein neuer Key stellt die Grenzen deines Tarifs wieder her: Lege ihn im Fluvigil-Konto unter Konto → API-Keys an. Er ersetzt den alten bei allen Pegeln, die ihn verwendet haben.",
-        "data": { "api_key": "API-Key" }
+        "data": {
+          "api_key": "API-Key"
+        }
       }
     },
     "error": {
       "invalid_auth": "Dieser API-Key wurde nicht akzeptiert. Prüfe ihn im Fluvigil-Konto unter Konto → API-Keys.",
       "cannot_connect": "Fluvigil ist nicht erreichbar. Prüfe Server-Adresse und Verbindung.",
       "rate_limited": "Das Stundenbudget deines Tarifs ist aufgebraucht. Versuch es später erneut.",
-      "no_stations_found": "Zu dieser Suche wurde kein Pegel gefunden.",
-      "no_value": "Für diesen Pegel liefert Fluvigil derzeit keinen Wert."
+      "key_in_use": "Dieser API-Key gehört bereits zu einem anderen Fluvigil-Eintrag."
     },
     "abort": {
-      "cannot_connect": "Fluvigil ist mit dem gespeicherten API-Key nicht erreichbar. Prüfe die Verbindung und versuch es erneut.",
-      "rate_limited": "Das Stundenbudget deines Tarifs ist aufgebraucht. Versuch es später erneut.",
-      "already_configured": "Dieser Pegel ist bereits eingerichtet.",
+      "already_configured": "Dieser API-Key ist bereits eingerichtet. Weitere Pegel fügst du an seinem Eintrag mit „Pegel hinzufügen“ hinzu.",
       "reauth_successful": "Der API-Key wurde ersetzt."
     }
   },
   "entity": {
     "sensor": {
-      "water_level": { "name": "Wasserstand" }
+      "water_level": {
+        "name": "Wasserstand"
+      }
+    }
+  },
+  "config_subentries": {
+    "gauge": {
+      "entry_type": "Pegel",
+      "initiate_flow": {
+        "user": "Pegel hinzufügen"
+      },
+      "step": {
+        "user": {
+          "title": "Pegel suchen",
+          "description": "Nach Pegel oder Gewässer suchen, z. B. „Köln“ oder „Rhein“.",
+          "data": {
+            "search": "Suche"
+          }
+        },
+        "pick": {
+          "title": "Pegel auswählen",
+          "data": {
+            "station_id": "Pegel"
+          }
+        }
+      },
+      "error": {
+        "no_stations_found": "Zu dieser Suche wurde kein Pegel gefunden.",
+        "no_value": "Für diesen Pegel liefert Fluvigil derzeit keinen Wert.",
+        "cannot_connect": "Fluvigil ist nicht erreichbar. Prüfe Server-Adresse und Verbindung.",
+        "rate_limited": "Das Stundenbudget deines Tarifs ist aufgebraucht. Versuch es später erneut.",
+        "invalid_auth": "Dieser API-Key wurde nicht akzeptiert. Prüfe ihn im Fluvigil-Konto unter Konto → API-Keys."
+      },
+      "abort": {
+        "invalid_auth": "Fluvigil lehnt den gespeicherten API-Key ab. Ersetze ihn über die erneute Authentifizierung auf der Integrationsseite und füge den Pegel danach hinzu.",
+        "cannot_connect": "Fluvigil ist mit dem gespeicherten API-Key nicht erreichbar. Prüfe die Verbindung und versuch es erneut.",
+        "rate_limited": "Das Stundenbudget deines Tarifs ist aufgebraucht. Versuch es später erneut.",
+        "already_configured": "Dieser Pegel ist bereits eingerichtet."
+      }
     }
   }
 }
