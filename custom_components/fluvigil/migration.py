@@ -14,7 +14,6 @@ from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.typing import UNDEFINED
 
 from .account import account_title, account_unique_id
 from .const import (
@@ -91,9 +90,11 @@ def _move_gauge(hass: HomeAssistant, entry: ConfigEntry, account: ConfigEntry) -
         if device.config_subentry_id == subentry.subentry_id:
             continue
 
+        # Left out unless needed: the "not set" sentinel changed its name in HA 2026.12.
+        disabled = {"disabled_by": dr.DeviceEntryDisabler.USER} if keep_disabled else {}
         devices.async_update_device(
             device.id,
-            disabled_by=dr.DeviceEntryDisabler.USER if keep_disabled else UNDEFINED,
+            **disabled,
             new_config_entry_id=account.entry_id,
             new_config_subentry_id=subentry.subentry_id,
         )
